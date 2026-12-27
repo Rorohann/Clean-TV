@@ -19,7 +19,7 @@ jobs:
           packages: platforms;android-34 build-tools;34.0.0
       - name: Customise dock and AnyFilm tile
         run: |
-          pip install pillow==11.0.0
+          pip install --only-binary=:all: pillow==12.0.0
           curl -fsSL -o /tmp/oswald.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/oswald/Oswald%5Bwght%5D.ttf"
           cat > /tmp/custom.py <<'PY'
           import re
