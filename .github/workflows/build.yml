@@ -17,6 +17,10 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
           packages: platforms;android-34 build-tools;34.0.0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: tv-launcher-signing-key
       - name: Customise dock and AnyFilm tile
         run: |
           pip install --only-binary=:all: pillow==12.0.0
@@ -83,6 +87,210 @@ jobs:
 
           """
           main.write_text(code.replace(mark, method + mark))
+          def swap(path, old, new):
+              p = Path("launcher/app/src/main/java/com/gathin/tvhome") / path
+              t = p.read_text()
+              assert t.count(old) == 1, old
+              p.write_text(t.replace(old, new))
+          swap("AppAdapter.java", "(advancedEffects ? 0.7f : 1.6f)", "(advancedEffects ? 0.7f : 2.8f)")
+          swap("AppAdapter.java", "(focused ? 260 : 180))", "(focused ? 340 : 180))")
+          m = Path("launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java")
+          t = m.read_text()
+          a = t.index("        if (!animations || reducedMotion || heroArt.getAlpha() == 0f) {")
+          b = t.index("    private Bitmap photoFor(String pkg) {")
+          fade = """        android.graphics.drawable.Drawable before = heroArt.getDrawable();
+                  if (before instanceof android.graphics.drawable.TransitionDrawable)
+                      before = ((android.graphics.drawable.TransitionDrawable) before).getDrawable(1);
+                  if (!animations || reducedMotion || next == null || before == null || heroArt.getAlpha() == 0f) {
+                      heroArt.setImageBitmap(next);
+                      fadeHeroArt(600);
+                      return;
+                  }
+                  android.graphics.drawable.TransitionDrawable mix = new android.graphics.drawable.TransitionDrawable(
+                          new android.graphics.drawable.Drawable[]{before, new BitmapDrawable(getResources(), next)});
+                  heroArt.setImageDrawable(mix);
+                  heroArt.setAlpha(heroArtAlpha);
+                  mix.startTransition(500);
+              }
+
+          """
+          m.write_text(t[:a] + fade + t[b:])
+          anchor = "        if (festive) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);"
+          glide = """        final ViewGroup glideRoot = (ViewGroup) findViewById(android.R.id.content);
+                  final GradientDrawable glide = new GradientDrawable();
+                  glide.setColor(0x40FFFFFF);
+                  glide.setCornerRadius(999f);
+                  glideRoot.getOverlay().add(glide);
+                  final android.animation.ValueAnimator[] gliding = {null};
+                  final List<View> glidePills = new ArrayList<>(Arrays.asList(btnInputs, btnWifi, btnVpn, btnReorder, btnLibraryTop, btnSettings));
+                  glidePills.addAll(topAppButtons);
+                  for (View pill : glidePills) {
+                      final View.OnFocusChangeListener earlier = pill.getOnFocusChangeListener();
+                      pill.setOnFocusChangeListener((view, focused) -> {
+                          if (earlier != null) earlier.onFocusChange(view, focused);
+                          if (gliding[0] != null) gliding[0].cancel();
+                          if (!focused) {
+                              view.post(() -> {
+                                  if (!glidePills.contains(getCurrentFocus())) glide.setBounds(0, 0, 0, 0);
+                              });
+                              return;
+                          }
+                          Rect to = new Rect(0, 0, view.getWidth(), view.getHeight());
+                          glideRoot.offsetDescendantRectToMyCoords(view, to);
+                          Rect from = glide.copyBounds();
+                          if (from.isEmpty() || !animations || reducedMotion) {
+                              glide.setBounds(to);
+                              return;
+                          }
+                          gliding[0] = android.animation.ValueAnimator.ofObject(new android.animation.RectEvaluator(), from, to);
+                          gliding[0].addUpdateListener(va -> glide.setBounds((Rect) va.getAnimatedValue()));
+                          gliding[0].setDuration(240);
+                          gliding[0].start();
+                      });
+                  }
+          """
+          swap("MainActivity.java", anchor, glide + anchor)
+          # Unslop pass. Design method: unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.
+          text = cfg.read_text()
+          for name, value in [("show_greeting", "false"), ("dock_title", "false"), ("ambient_glow", "false"),
+                              ("dock_glass", "false"), ("cinematic_white_focus", "true")]:
+              setv("bool", name, value)
+          old_keys = "<item>scan:470:com.anyfilmtv.app</item>"
+          assert old_keys in text
+          text = text.replace(old_keys, old_keys
+              + "\n        <item>scan:469:com.google.android.youtube.tv</item>"
+              + "\n        <item>scan:468:com.amazon.amazonvideo.livingroom</item>")
+          cfg.write_text(text)
+
+          layout = res / "layout/activity_main.xml"
+          xml = layout.read_text().replace('android:textAllCaps="true"', 'android:textAllCaps="false"')
+          xml = re.sub(r'android:letterSpacing="0\.(22|14|08)"', 'android:letterSpacing="0"', xml)
+          layout.write_text(xml)
+
+          (res / "drawable/pill_bg.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+          <selector xmlns:android="http://schemas.android.com/apk/res/android">
+              <item android:state_focused="true"><shape><solid android:color="#FFF2F2F2" /><corners android:radius="8dp" /></shape></item>
+              <item android:state_activated="true"><shape><solid android:color="#59808080" /><corners android:radius="8dp" /></shape></item>
+              <item><shape><solid android:color="#66000000" /><corners android:radius="8dp" /></shape></item>
+          </selector>
+          """)
+          swap("MainActivity.java", "glide.setCornerRadius(999f);", "glide.setCornerRadius(8f * getResources().getDisplayMetrics().density);")
+
+          # Signature: a short white line under the selected tile instead of the glass glow.
+          swap("GlassView.java", "rect.set(inset, inset, getWidth() - inset, getHeight() - inset);",
+               """rect.set(inset, inset, getWidth() - inset, getHeight() - inset);
+                  if (inset > 0) {
+                      android.graphics.Paint mark = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                      mark.setColor(0xFFF2F2F2);
+                      float half = 14f * density;
+                      float top = rect.bottom + 2f * density;
+                      canvas.drawRoundRect(getWidth() / 2f - half, top, getWidth() / 2f + half, top + 3f * density,
+                              2f * density, 2f * density, mark);
+                      return;
+                  }""")
+
+          java = Path("launcher/app/src/main/java/com/gathin/tvhome")
+          (java / "PhotoDream.java").write_text("""package com.gathin.tvhome;
+
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.drawable.BitmapDrawable;
+          import android.graphics.drawable.Drawable;
+          import android.graphics.drawable.TransitionDrawable;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.service.dreams.DreamService;
+          import android.view.Gravity;
+          import android.widget.FrameLayout;
+          import android.widget.ImageView;
+          import android.widget.TextClock;
+
+          /** Screensaver: a full-screen photo and a small clock that changes corner, so nothing burns in. */
+          public class PhotoDream extends DreamService {
+              private static final String[] PHOTOS = {
+                      "com_google_android_youtube_tv", "com_amazon_amazonvideo_livingroom", "in_startv_hotstar",
+                      "com_mmtv_manoramamax_android", "com_anyfilmtv_app"};
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private ImageView photo;
+              private TextClock clock;
+              private int step;
+
+              private final Runnable next = new Runnable() {
+                  @Override
+                  public void run() {
+                      step++;
+                      show();
+                      handler.postDelayed(this, 45000);
+                  }
+              };
+
+              @Override
+              public void onAttachedToWindow() {
+                  super.onAttachedToWindow();
+                  setInteractive(false);
+                  setFullscreen(true);
+                  setScreenBright(true);
+                  FrameLayout root = new FrameLayout(this);
+                  root.setBackgroundColor(0xFF000000);
+                  photo = new ImageView(this);
+                  photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                  root.addView(photo, new FrameLayout.LayoutParams(-1, -1));
+                  clock = new TextClock(this);
+                  clock.setTextColor(0xFFF2F2F2);
+                  clock.setTextSize(34);
+                  clock.setShadowLayer(8f, 0f, 1f, 0x99000000);
+                  FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+                  int margin = Math.round(48 * getResources().getDisplayMetrics().density);
+                  at.setMargins(margin, margin, margin, margin);
+                  root.addView(clock, at);
+                  setContentView(root);
+                  show();
+                  handler.postDelayed(next, 45000);
+              }
+
+              private void show() {
+                  int id = getResources().getIdentifier("banner_bg_" + PHOTOS[step % PHOTOS.length], "drawable", getPackageName());
+                  if (id == 0) return;
+                  BitmapFactory.Options o = new BitmapFactory.Options();
+                  o.inScaled = false;
+                  o.inPreferredConfig = Bitmap.Config.RGB_565;
+                  Drawable after = new BitmapDrawable(getResources(), BitmapFactory.decodeResource(getResources(), id, o));
+                  Drawable before = photo.getDrawable();
+                  if (before instanceof TransitionDrawable) before = ((TransitionDrawable) before).getDrawable(1);
+                  if (before == null) {
+                      photo.setImageDrawable(after);
+                  } else {
+                      TransitionDrawable mix = new TransitionDrawable(new Drawable[]{before, after});
+                      photo.setImageDrawable(mix);
+                      mix.startTransition(1500);
+                  }
+                  FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) clock.getLayoutParams();
+                  at.gravity = (step % 2 == 0 ? Gravity.BOTTOM : Gravity.TOP) | (step % 4 < 2 ? Gravity.START : Gravity.END);
+                  clock.setLayoutParams(at);
+              }
+
+              @Override
+              public void onDetachedFromWindow() {
+                  handler.removeCallbacksAndMessages(null);
+                  super.onDetachedFromWindow();
+              }
+          }
+          """)
+          manifest = Path("launcher/app/src/main/AndroidManifest.xml")
+          m = manifest.read_text()
+          mark = '<service\n            android:name=".ClockDream"'
+          assert m.count(mark) == 1
+          manifest.write_text(m.replace(mark, """<service
+                      android:name=".PhotoDream"
+                      android:label="Photo screensaver"
+                      android:exported="true"
+                      android:permission="android.permission.BIND_DREAM_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.service.dreams.DreamService" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                  </service>
+                  """ + mark))
           PY
           python3 /tmp/custom.py
       - name: Build
