@@ -24,7 +24,7 @@ jobs:
           cat > /tmp/custom.py <<'PY'
           import re
           from pathlib import Path
-          from PIL import Image, ImageDraw, ImageFont
+          from PIL import Image, ImageDraw, ImageFont, ImageOps
           res = Path("launcher/app/src/main/res")
           img = Image.new("RGB", (640, 360), "black")
           font = ImageFont.truetype("/tmp/oswald.ttf", 130)
@@ -37,15 +37,52 @@ jobs:
           def array(name, items):
               global text
               body = "".join(f"\n        <item>{i}</item>" for i in items)
-              new = f'<string-array name="{name}">{body}\n    </string-array>'
-              text, n = re.subn(rf'<string-array name="{name}">.*?</string-array>', lambda m: new, text, flags=re.S)
+              text, n = re.subn(rf'(<string-array name="{name}"[^>]*>).*?</string-array>', lambda m: m[1] + body + "\n    </string-array>", text, flags=re.S)
               assert n == 1, name
           array("dock_apps", ["com.google.android.youtube.tv", "com.amazon.amazonvideo.livingroom",
                 "in.startv.hotstar", "com.mmtv.manoramamax.android", "com.anyfilmtv.app"])
           array("app_banners", ["com.anyfilmtv.app=banner_anyfilm"])
+          array("app_keys", ["scan:470:com.anyfilmtv.app"])
+          text, n = re.subn(r'(<bool name="restore_key_services">)false(</bool>)', r'\g<1>true\2', text)
+          assert n == 1, "restore_key_services"
           old = '<integer name="columns">4</integer>'
           assert old in text
           cfg.write_text(text.replace(old, '<integer name="columns">5</integer>'))
+          def setv(kind, name, value):
+              global text
+              text, n = re.subn(rf'(<{kind} name="{name}"[^>]*>)[^<]*(</{kind}>)', lambda m: m[1] + value + m[2], text)
+              assert n == 1, name
+          text = cfg.read_text()
+          setv("bool", "cinematic_home", "true")
+          setv("integer", "cinematic_art", "100")
+          setv("integer", "cinematic_scrim", "70")
+          cfg.write_text(text)
+          photos = {"com.google.android.youtube.tv": "04-emerald-lake",
+                    "com.amazon.amazonvideo.livingroom": "07-mount-baker",
+                    "in.startv.hotstar": "02-atacama-chile",
+                    "com.mmtv.manoramamax.android": "06-alpine-waterscape",
+                    "com.anyfilmtv.app": "01-alps-switzerland"}
+          for pkg, photo in photos.items():
+              pic = Image.open(f"themes/ambient-glass/wallpapers/{photo}.jpg").convert("RGB")
+              ImageOps.fit(pic, (1280, 720)).save(res / f"drawable-nodpi/banner_bg_{pkg.replace('.', '_')}.jpg", quality=88)
+          main = Path("launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java")
+          code = main.read_text()
+          old = "art = HeroArt.from(adapter.artworkAt(position));"
+          mark = "    private void fadeHeroArt(int ms) {"
+          assert code.count(old) == 1 and code.count(mark) == 1
+          code = code.replace(old, "art = photoFor(adapter.packageAt(position));\n            if (art == null) " + old)
+          method = """    private Bitmap photoFor(String pkg) {
+                  if (pkg == null) return null;
+                  int id = getResources().getIdentifier("banner_bg_" + pkg.replace('.', '_'), "drawable", getPackageName());
+                  if (id == 0) return null;
+                  android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                  o.inScaled = false;
+                  o.inPreferredConfig = Bitmap.Config.RGB_565;
+                  return android.graphics.BitmapFactory.decodeResource(getResources(), id, o);
+              }
+
+          """
+          main.write_text(code.replace(mark, method + mark))
           PY
           python3 /tmp/custom.py
       - name: Build
