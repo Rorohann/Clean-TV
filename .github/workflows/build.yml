@@ -115,41 +115,6 @@ jobs:
 
           """
           m.write_text(t[:a] + fade + t[b:])
-          anchor = "        if (festive) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);"
-          glide = """        final ViewGroup glideRoot = (ViewGroup) findViewById(android.R.id.content);
-                  final GradientDrawable glide = new GradientDrawable();
-                  glide.setColor(0x40FFFFFF);
-                  glide.setCornerRadius(999f);
-                  glideRoot.getOverlay().add(glide);
-                  final android.animation.ValueAnimator[] gliding = {null};
-                  final List<View> glidePills = new ArrayList<>(Arrays.asList(btnInputs, btnWifi, btnVpn, btnReorder, btnLibraryTop, btnSettings));
-                  glidePills.addAll(topAppButtons);
-                  for (View pill : glidePills) {
-                      final View.OnFocusChangeListener earlier = pill.getOnFocusChangeListener();
-                      pill.setOnFocusChangeListener((view, focused) -> {
-                          if (earlier != null) earlier.onFocusChange(view, focused);
-                          if (gliding[0] != null) gliding[0].cancel();
-                          if (!focused) {
-                              view.post(() -> {
-                                  if (!glidePills.contains(getCurrentFocus())) glide.setBounds(0, 0, 0, 0);
-                              });
-                              return;
-                          }
-                          Rect to = new Rect(0, 0, view.getWidth(), view.getHeight());
-                          glideRoot.offsetDescendantRectToMyCoords(view, to);
-                          Rect from = glide.copyBounds();
-                          if (from.isEmpty() || !animations || reducedMotion) {
-                              glide.setBounds(to);
-                              return;
-                          }
-                          gliding[0] = android.animation.ValueAnimator.ofObject(new android.animation.RectEvaluator(), from, to);
-                          gliding[0].addUpdateListener(va -> glide.setBounds((Rect) va.getAnimatedValue()));
-                          gliding[0].setDuration(240);
-                          gliding[0].start();
-                      });
-                  }
-          """
-          swap("MainActivity.java", anchor, glide + anchor)
           # Unslop pass. Design method: unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.
           text = cfg.read_text()
           for name, value in [("show_greeting", "false"), ("dock_title", "false"), ("ambient_glow", "false"),
@@ -159,7 +124,9 @@ jobs:
           assert old_keys in text
           text = text.replace(old_keys, old_keys
               + "\n        <item>scan:469:com.google.android.youtube.tv</item>"
-              + "\n        <item>scan:468:com.amazon.amazonvideo.livingroom</item>")
+              + "\n        <item>scan:468:com.amazon.amazonvideo.livingroom</item>"
+              + "\n        <item>scan:484:in.startv.hotstar</item>"
+              + "\n        <item>scan:226:org.videolan.vlc</item>")
           cfg.write_text(text)
 
           layout = res / "layout/activity_main.xml"
@@ -174,7 +141,6 @@ jobs:
               <item><shape><solid android:color="#66000000" /><corners android:radius="8dp" /></shape></item>
           </selector>
           """)
-          swap("MainActivity.java", "glide.setCornerRadius(999f);", "glide.setCornerRadius(8f * getResources().getDisplayMetrics().density);")
 
           # Signature: a short white line under the selected tile instead of the glass glow.
           swap("GlassView.java", "rect.set(inset, inset, getWidth() - inset, getHeight() - inset);",
